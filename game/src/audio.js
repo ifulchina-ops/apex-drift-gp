@@ -42,10 +42,24 @@ export function startAudio(audio) {
   noise.connect(band).connect(skidGain).connect(ctx.destination);
   noise.start();
   audio.skidGain = skidGain;
+
+  // Rain patter and boost whoosh share a second, softer noise voice.
+  const rainNoise = ctx.createBufferSource();
+  rainNoise.buffer = buffer;
+  rainNoise.loop = true;
+  rainNoise.playbackRate.value = 0.6;
+  const rainFilter = ctx.createBiquadFilter();
+  rainFilter.type = 'lowpass';
+  rainFilter.frequency.value = 1600;
+  const rainGain = ctx.createGain();
+  rainGain.gain.value = 0;
+  rainNoise.connect(rainFilter).connect(rainGain).connect(ctx.destination);
+  rainNoise.start();
+  audio.rainGain = rainGain;
   audio.started = true;
 }
 
-export function updateAudio(audio, player, racing) {
+export function updateAudio(audio, player, racing, wet = false) {
   if (!audio.started || !audio.ctx) return;
   const t = audio.ctx.currentTime;
   const target = audio.muted ? 0 : 1;
@@ -55,6 +69,11 @@ export function updateAudio(audio, player, racing) {
   audio.engineGain.gain.setTargetAtTime(racing ? 0.045 * target : 0, t, 0.08);
   const skid = player.drifting || player.scraping ? Math.min(0.11, player.slip / 1600) : 0;
   audio.skidGain.gain.setTargetAtTime(skid * target, t, 0.05);
+  if (audio.rainGain) {
+    const rainLevel = wet ? 0.028 : 0;
+    const boostWhoosh = player.boostActive ? 0.05 : player.drafting ? 0.018 : 0;
+    audio.rainGain.gain.setTargetAtTime((rainLevel + boostWhoosh) * target, t, 0.09);
+  }
 }
 
 export function beep(audio, frequency, seconds = 0.16, gain = 0.12) {

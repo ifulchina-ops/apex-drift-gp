@@ -63,6 +63,58 @@ export function emitScrapeSparks(sys, car) {
   }
 }
 
+// Wet-weather roostertail: spray thrown up behind a fast car on a wet
+// circuit, heavier through standing water.
+export function emitSpray(sys, car, dt) {
+  if (car.speed < 150) return;
+  const heavy = car.inPuddle ? 2.2 : 1;
+  const count = Math.max(1, Math.round(dt * 26 * heavy));
+  for (let i = 0; i < count; i++) {
+    spawnParticle(sys, {
+      x: car.x - Math.cos(car.heading) * 18 + (Math.random() - 0.5) * 16,
+      y: car.y - Math.sin(car.heading) * 18 + (Math.random() - 0.5) * 16,
+      vx: -car.vx * 0.3 + (Math.random() - 0.5) * 40,
+      vy: -car.vy * 0.3 + (Math.random() - 0.5) * 40,
+      life: 0.35 + Math.random() * 0.4, size: 3 + Math.random() * 5, grow: 20,
+      colour: 'rgba(205,225,245,0.5)', kind: 'smoke',
+    });
+  }
+}
+
+// Drift-boost exhaust flames while the boost is firing.
+export function emitBoostFlames(sys, car, dt) {
+  if (!car.boostActive) return;
+  const count = Math.max(1, Math.round(dt * 40));
+  for (let i = 0; i < count; i++) {
+    spawnParticle(sys, {
+      x: car.x - Math.cos(car.heading) * 20,
+      y: car.y - Math.sin(car.heading) * 20,
+      vx: -Math.cos(car.heading) * 160 + (Math.random() - 0.5) * 30,
+      vy: -Math.sin(car.heading) * 160 + (Math.random() - 0.5) * 30,
+      life: 0.16 + Math.random() * 0.12, size: 4.5, grow: -10,
+      colour: Math.random() < 0.5 ? '#ff8c42' : '#ffd23e', kind: 'spark',
+    });
+  }
+}
+
+// Slipstream wind streaks streaming past a drafting car.
+export function emitDraftStreaks(sys, car, dt) {
+  if (!car.drafting || car.draftStrength < 0.25) return;
+  const count = Math.max(1, Math.round(dt * 22 * car.draftStrength));
+  for (let i = 0; i < count; i++) {
+    const side = (Math.random() - 0.5) * 44;
+    const rx = -Math.sin(car.heading);
+    const ry = Math.cos(car.heading);
+    spawnParticle(sys, {
+      x: car.x + Math.cos(car.heading) * 26 + rx * side,
+      y: car.y + Math.sin(car.heading) * 26 + ry * side,
+      vx: -car.vx * 0.85, vy: -car.vy * 0.85,
+      life: 0.22, size: 2.4, grow: 0,
+      colour: 'rgba(160,225,255,0.75)', kind: 'spark',
+    });
+  }
+}
+
 export function emitConfetti(sys, x, y, count = 90) {
   const colours = ['#ffd23e', '#ff5d5d', '#53e08a', '#39e6ff', '#ff4fd8', '#f4f7ff'];
   for (let i = 0; i < count; i++) {

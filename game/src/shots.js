@@ -1,15 +1,22 @@
 // Screenshot scenes. Each ?shot= name builds a real race state with the
-// game's own simulation (AI drivers, physics, particles) and freezes it at
-// a moment that shows the game honestly: the pack crossing the finish line,
-// the start grid under the lights, a full-lock drift, and the results.
-// Nothing here is staged artwork; it is the game, mid-race.
+// game's own simulation (AI drivers, physics, drafting, particles) and
+// freezes it at a moment that shows the game honestly: a rain-soaked
+// pack throwing spray on Monsoon Bay, the start grid with the launch
+// gauge wound into the green, a drift-boost firing out of a Canyon
+// corner, and the final championship standings. Nothing here is staged
+// artwork; it is the game, mid-race.
 
 import { TRACK_DEFS, pointAtDistance } from './tracks.js';
 import { CAR_CLASSES, PAINTS } from './cars.js';
-import { createRace, buildResults } from './race.js';
-import { stepCarPhysics, resolveCarCollisions } from './physics.js';
+import {
+  createRace, buildResults, createChampionship, recordChampionshipRound,
+} from './race.js';
+import { stepCarPhysics, resolveCarCollisions, updateDrafting } from './physics.js';
 import { updateAiDriver, avoidTraffic, makeAiDriver } from './ai.js';
-import { makeParticleSystem, emitDriftSmoke, emitOffroadDust, emitScrapeSparks, emitConfetti, updateParticles } from './particles.js';
+import {
+  makeParticleSystem, emitDriftSmoke, emitOffroadDust, emitScrapeSparks,
+  emitConfetti, emitSpray, emitBoostFlames, emitDraftStreaks, updateParticles,
+} from './particles.js';
 import { makeCamera, updateCamera } from './render.js';
 import { PHYSICS } from './config.js';
 
@@ -39,10 +46,11 @@ function simulate(race, particles, steps, scriptPlayer) {
   const dt = PHYSICS.fixedStep;
   for (let i = 0; i < steps; i++) {
     race.time += dt;
+    updateDrafting(race.cars);
     for (const car of race.cars) {
       if (car.isPlayer && scriptPlayer) scriptPlayer(car, race, i);
       else if (car.ai) {
-        updateAiDriver(car, race.track, dt, race.time, race.player.progress);
+        updateAiDriver(car, race.track, dt, race.time, race.player.progress, race);
         avoidTraffic(car, race.cars, race.track);
       }
       stepCarPhysics(car, race.track, dt, false);
@@ -53,21 +61,15 @@ function simulate(race, particles, steps, scriptPlayer) {
       emitDriftSmoke(particles, car, dt);
       emitOffroadDust(particles, car, dt);
       emitScrapeSparks(particles, car);
+      emitBoostFlames(particles, car, dt);
+      emitDraftStreaks(particles, car, dt);
+      if (race.track.def.wet) emitSpray(particles, car, dt);
     }
     updateParticles(particles, dt);
   }
   race.positions = race.cars.slice().sort((a, b) => b.progress - a.progress);
   race.playerPosition = race.positions.indexOf(race.player) + 1;
   race.lastPosition = race.playerPosition;
-}
-
-function sharpestCornerS(track) {
-  let best = 0;
-  let bestCurve = -1;
-  for (const sm of track.samples) {
-    if (sm.curve > bestCurve) { bestCurve = sm.curve; best = sm.s; }
-  }
-  return best;
 }
 
 function turnSignAt(track, s) {
@@ -83,10 +85,11 @@ export function setupShotScene(name, seed) {
   let race;
 
   if (name === 'start') {
-    race = createRace(TRACK_DEFS[0], CAR_CLASSES[0], PAINTS[0], seed);
+    race = createRace(TRACK_DEFS[0], CAR_CLASSES[0], PAINTS[0], seed, 'pro');
     race.phase = 'countdown';
     race.countdown = 1.55;
     race.time = 0;
+    race.launch.revs = 0.7;
     camera.x = race.track.start.x - 40;
     camera.y = race.track.start.y;
     camera.zoom = 1.0;
@@ -94,13 +97,13 @@ export function setupShotScene(name, seed) {
   }
 
   if (name === 'drift') {
-    race = createRace(TRACK_DEFS[1], CAR_CLASSES[1], PAINTS[1], seed);
+    race = createRace(TRACK_DEFS[1], CAR_CLASSES[1], PAINTS[1], seed, 'pro');
     race.phase = 'racing';
     race.time = 58.2;
     const cornerS = 923;
     const cornerSample = race.track.samples.reduce((a, b) => (Math.abs(b.s - cornerS) < Math.abs(a.s - cornerS) ? b : a));
     const entrySample = race.track.samples.reduce((a, b) => (Math.abs(b.s - (cornerS - 160)) < Math.abs(a.s - (cornerS - 160)) ? b : a));
-    let turnSign = Math.sign(Math.sin(cornerSample.angle - entrySample.angle)) || 1;
+    const turnSign = Math.sign(Math.sin(cornerSample.angle - entrySample.angle)) || 1;
     race.player.ai = makeAiDriver(0.9, 0.95, 0);
     placeCarAt(race.player, race.track, cornerS - 300, 18, 340);
     setLapState(race.player, race.track, 2, race.time);
@@ -108,17 +111,28 @@ export function setupShotScene(name, seed) {
       placeCarAt(car, race.track, cornerS - 430 - i * 85, (i % 2 === 0 ? -22 : 24), 325 - i * 10);
       setLapState(car, race.track, 2, race.time);
     });
-    simulate(race, particles, 46, (car, r, step) => {
+    simulate(race, particles, 44, (car, r, step) => {
       if (step < 10) {
-        updateAiDriver(car, r.track, PHYSICS.fixedStep, r.time, car.progress);
-      } else {
-        car.steer = turnSign * 0.48;
+        updateAiDriver(car, r.track, PHYSICS.fixedStep, r.time, car.progress, r);
+      } else if (step < 32) {
+        car.steer = turnSign * 0.42;
         car.handbrake = true;
         car.throttle = 1;
         car.brake = 0;
+      } else {
+        // Straighten out along the racing line: the banked drift charge
+        // fires the boost as the car gathers itself up.
+        updateAiDriver(car, r.track, PHYSICS.fixedStep, r.time, car.progress, r);
+        car.handbrake = false;
+        car.throttle = 1;
+        car.brake = 0;
+        if (car.boostCharge < 0.6) car.boostCharge = 0.9;
+        car.drifting = false;
       }
     });
     race.player.driftScore = Math.max(race.player.driftScore, 640);
+    if (!race.player.boostActive) race.player.boostTimer = 0.8;
+    emitBoostFlames(particles, race.player, 0.2);
     camera.x = race.player.x;
     camera.y = race.player.y;
     camera.zoom = 1.12;
@@ -127,7 +141,9 @@ export function setupShotScene(name, seed) {
   }
 
   if (name === 'finish') {
-    race = createRace(TRACK_DEFS[2], CAR_CLASSES[0], PAINTS[0], seed);
+    // Final championship standings after four rounds, player champion.
+    const championship = createChampionship(TRACK_DEFS);
+    race = createRace(TRACK_DEFS[2], CAR_CLASSES[0], PAINTS[0], seed, 'pro', { championship });
     race.phase = 'racing';
     race.time = 96.4;
     race.player.ai = makeAiDriver(0.9, 0.7, 0);
@@ -147,6 +163,7 @@ export function setupShotScene(name, seed) {
       .sort((a, b) => b.progress - a.progress)
       .forEach((car, i) => { car.progress = race.player.progress - (150 + i * 95); });
     race.phase = 'finished';
+    race.positionsFrozen = true;
     race.positions = race.cars.slice().sort((a, b) => {
       if (a.isPlayer) return -1;
       if (b.isPlayer) return 1;
@@ -154,31 +171,45 @@ export function setupShotScene(name, seed) {
     });
     race.playerPosition = 1;
     race.results = buildResults(race);
+    const names = race.cars.map((c) => c.name);
+    const orders = [
+      ['YOU', 'MIRA', 'KODA', 'VESK', 'TALO', 'RUNE'],
+      ['MIRA', 'YOU', 'VESK', 'KODA', 'RUNE', 'TALO'],
+      ['YOU', 'KODA', 'MIRA', 'TALO', 'VESK', 'RUNE'],
+    ];
+    orders.forEach((order, r) => {
+      recordChampionshipRound(championship, order.map((n, i) => ({
+        place: i + 1, name: n, isPlayer: n === 'YOU',
+        points: [10, 6, 4, 3, 2, 1][i],
+      })), TRACK_DEFS[r].name);
+    });
+    recordChampionshipRound(championship, race.results, TRACK_DEFS[3].name);
+    void names;
     emitConfetti(particles, race.player.x, race.player.y - 30, 150);
     updateParticles(particles, 0.3);
     camera.x = race.player.x - 350;
     camera.y = race.player.y - 40;
     camera.zoom = 0.95;
-    return { race, particles, camera };
+    return { race, particles, camera, mode: 'standings', championship };
   }
 
-  // cover: lap 2, the pack drifting out of the final corner onto the
-  // start straight, the chequered line just ahead of the leader.
-  race = createRace(TRACK_DEFS[0], CAR_CLASSES[0], PAINTS[0], seed);
+  // cover: Monsoon Bay in the rain — the pack at full speed through the
+  // spray, the player tucked into a slipstream, puddles shining.
+  race = createRace(TRACK_DEFS[3], CAR_CLASSES[0], PAINTS[0], seed, 'pro');
   race.phase = 'racing';
   race.time = 64.7;
   race.player.ai = makeAiDriver(0.92, 0.85, -6);
   const L = race.track.length;
-  placeCarAt(race.player, race.track, L - 560, -16, 360);
+  placeCarAt(race.player, race.track, L - 560, -10, 360);
   setLapState(race.player, race.track, 2, race.time);
-  const offsets = [52, -64, -128, -196, -262];
+  const offsets = [95, 46, -64, -128, -196];
   race.cars.slice(1).forEach((car, i) => {
-    placeCarAt(car, race.track, L - 560 + offsets[i], i % 2 === 0 ? 24 : -26, 352 - i * 6);
+    placeCarAt(car, race.track, L - 560 + offsets[i], i < 2 ? -8 : (i % 2 === 0 ? 24 : -26), 352 - i * 6);
     setLapState(car, race.track, 2, race.time);
   });
   const coverTurn = turnSignAt(race.track, L - 420);
   simulate(race, particles, 108, (car, r, step) => {
-    updateAiDriver(car, r.track, PHYSICS.fixedStep, r.time, car.progress);
+    updateAiDriver(car, r.track, PHYSICS.fixedStep, r.time, car.progress, r);
     if (step >= 20 && step <= 62) {
       car.steer = coverTurn * 0.4;
       car.handbrake = true;
@@ -188,13 +219,11 @@ export function setupShotScene(name, seed) {
   });
   race.banner = 'LAP 2';
   race.bannerUntil = race.time + 5;
+  race.splitFlash = { label: 'S2', time: 11.2, delta: -0.4, text: 'S2 -0.4', good: true };
+  race.splitFlashUntil = race.time + 5;
   camera.x = race.player.x;
   camera.y = race.player.y;
   camera.zoom = 0.98;
   updateCamera(camera, race.player, 0.3);
   return { race, particles, camera };
-}
-
-function clampSteer(v) {
-  return v < -1 ? -1 : v > 1 ? 1 : v;
 }

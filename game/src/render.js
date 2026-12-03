@@ -181,6 +181,33 @@ function paintRoad(ctx, track) {
 
   paintStartLine(ctx, track);
   paintDirectionArrows(ctx, track);
+  if (track.def.wet) paintPuddles(ctx, track);
+}
+
+// Standing water and a wet sheen down the racing surface: darker pools
+// with a pale sky reflection, exactly where physics cuts the grip.
+function paintPuddles(ctx, track) {
+  for (const p of track.puddles) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.angle);
+    ctx.fillStyle = 'rgba(24,38,58,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(190,215,240,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(-p.rx * 0.2, -p.ry * 0.25, p.rx * 0.55, p.ry * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.globalAlpha = 0.1;
+  traceCentreline(ctx, track, 0);
+  ctx.strokeStyle = '#cfe4f7';
+  ctx.lineWidth = track.def.width * 0.4;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function paintStartLine(ctx, track) {
@@ -248,15 +275,53 @@ export function renderWorld(ctx, race, trackCanvas, particles, camera) {
   drawSkidMarks(ctx, particles);
 
   if (race.track.def.theme.night) drawHeadlights(ctx, race.cars);
+  if (race.ghostFrame) drawGhostCar(ctx, race);
   for (const car of race.cars) {
-    if (!car.isPlayer) drawCarSilhouette(ctx, car, car.steer);
+    if (!car.isPlayer) drawCarSilhouette(ctx, car, car.steerActual ?? car.steer);
   }
-  drawCarSilhouette(ctx, player, player.steer);
+  drawCarSilhouette(ctx, player, player.steerActual ?? player.steer);
   drawPlayerMarker(ctx, player, race.time);
   drawParticles(ctx, particles);
 
   ctx.restore();
+  if (race.track.def.theme.rain) drawRain(ctx, race.time);
   drawSpeedVeil(ctx, player);
+}
+
+// The best-lap ghost: a translucent echo of your fastest lap, racing
+// beside you so every corner shows whether you are up or down.
+function drawGhostCar(ctx, race) {
+  const g = race.ghostFrame;
+  const ghostCar = {
+    x: g.x, y: g.y, heading: g.heading,
+    spec: race.player.spec,
+    paint: { body: 'rgba(190,225,255,0.4)', trim: 'rgba(120,180,240,0.4)' },
+    braking: false,
+  };
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  drawCarSilhouette(ctx, ghostCar, 0);
+  ctx.restore();
+}
+
+// Screen-space rain: fast slanted streaks over the whole view, heavier
+// the faster the world scrolls beneath them.
+function drawRain(ctx, time) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(190,215,240,0.4)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  const drops = 130;
+  for (let i = 0; i < drops; i++) {
+    const seed = i * 137.5;
+    const speed = 620 + (i % 7) * 60;
+    const x = ((seed * 7.3 + time * 140) % (VIEW.width + 120)) - 60;
+    const y = ((seed * 3.1 + time * speed) % (VIEW.height + 60)) - 30;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 5, y + 15);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawHeadlights(ctx, cars) {

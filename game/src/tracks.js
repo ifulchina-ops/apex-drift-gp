@@ -56,6 +56,23 @@ export const TRACK_DEFS = [
       [380, 980], [430, 1240],
     ],
   },
+  {
+    id: 'monsoon',
+    name: 'Monsoon Bay',
+    blurb: 'Rain-soaked bay circuit. Wet grip, standing water, long braking zones.',
+    width: 158,
+    wet: true,
+    theme: {
+      ground: '#33523f', groundAlt: '#3a5c47', runoff: '#6f7a68', asphalt: '#2f3644',
+      asphaltAlt: '#394154', curbA: '#dfe6ee', curbB: '#3f6fb5', line: '#eef3f8',
+      water: '#274b63', decor: 'palm', night: false, rain: true,
+    },
+    points: [
+      [540, 1440], [1120, 1500], [1700, 1400], [2100, 1150], [2260, 780],
+      [2050, 470], [1660, 420], [1400, 640], [1060, 430], [700, 470],
+      [430, 700], [380, 1080], [450, 1300],
+    ],
+  },
 ];
 
 function catmullRom(p0, p1, p2, p3, t) {
@@ -179,7 +196,37 @@ export function buildTrack(def, seed) {
   track.decor = decor;
   track.stacks = stacks;
   track.start = samples[0];
+  track.puddles = def.wet ? makePuddles(track, seed) : [];
   return track;
+}
+
+// Standing-water patches on the wet circuit: seeded zones of the lap where
+// grip falls away again. Physics and the renderer read the same list, so a
+// puddle you can see is a puddle you can aquaplane on.
+function makePuddles(track, seed) {
+  const rng = makeRng(seed * 104729 + 31);
+  const puddles = [];
+  const half = track.def.width / 2;
+  for (let i = 0; i < 9; i++) {
+    const s = rngRange(rng, 0.08, 0.95) * track.length;
+    const lateral = rngRange(rng, -half * 0.45, half * 0.45);
+    const p = pointAtDistance(track, s, lateral);
+    puddles.push({ s, lateral, x: p.x, y: p.y, rx: rngRange(rng, 55, 105), ry: rngRange(rng, 26, 48), angle: p.angle });
+  }
+  return puddles;
+}
+
+export function inPuddle(track, x, y) {
+  for (const p of track.puddles) {
+    const dx = x - p.x;
+    const dy = y - p.y;
+    const c = Math.cos(-p.angle);
+    const sn = Math.sin(-p.angle);
+    const lx = dx * c - dy * sn;
+    const ly = dx * sn + dy * c;
+    if ((lx * lx) / (p.rx * p.rx) + (ly * ly) / (p.ry * p.ry) <= 1) return true;
+  }
+  return false;
 }
 
 export function sampleAtDistance(track, s) {

@@ -158,12 +158,15 @@ export function makeCarState(spec, paint, name, isPlayer) {
   return {
     spec, paint, name, isPlayer,
     x: 0, y: 0, vx: 0, vy: 0, heading: 0,
-    steer: 0, throttle: 0, brake: 0, handbrake: false,
-    speed: 0, forwardSpeed: 0, slip: 0, drifting: false, braking: false,
-    offroad: false, scraping: false,
+    steer: 0, steerActual: 0, throttle: 0, brake: 0, handbrake: false,
+    speed: 0, forwardSpeed: 0, slip: 0, slipAngle: 0, drifting: false, braking: false,
+    offroad: false, scraping: false, inPuddle: false,
+    drafting: false, draftStrength: 0, draftTarget: null,
+    boostCharge: 0, boostTimer: 0, boostActive: false,
     sampleIndex: -1, s: 0, lateral: 0, progress: 0,
     lap: 1, sector: 0, sectorsDone: 0,
     lapStart: 0, lastLap: null, bestLap: null, finished: false, finishTime: null,
+    splitIndex: 0, splitStart: 0, splitTimes: [], bestSplits: [null, null, null],
     driftScore: 0, driftChain: 0,
     ai: null,
   };
